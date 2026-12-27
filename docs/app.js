@@ -45,17 +45,16 @@
 
   $("useBackup").addEventListener("change", refresh);
 
-  const wantsBackup = () => state.profile?.type !== "openvpn" && $("useBackup").checked;
+  const wantsBackup = () => $("useBackup").checked;
 
   function refresh() {
     const wg = state.profile?.type === "wireguard";
     const backup = wantsBackup();
     $("wgHelp").hidden = !wg;
     $("oldFw").hidden = !state.profile?.asc?.command;
-    $("backupBox").hidden = state.profile?.type === "openvpn";
     $("backupFile").hidden = !backup;
-    $("ovpnHelp").hidden = !(state.profile?.type === "openvpn" || (backup && state.backup));
-    $("ovpnTitle").textContent = backup ? "Добавьте запасной OpenVPN в роутер" : "Создайте подключение в роутере";
+    $("ovpnHelp").hidden = state.profile?.type !== "openvpn";
+    $("backupHelp").hidden = !(backup && state.backup);
     $("backupUse").hidden = !backup;
     $("switches").hidden = !state.profile;
     resetIfaces();
@@ -79,14 +78,17 @@
   // Иначе повторно скачанный файл с тем же именем браузер не перечитает.
   for (const id of ["profile", "backup", "config"]) $(id).addEventListener("click", (ev) => (ev.target.value = ""));
 
-  $("iface").addEventListener("change", render);
+  const selects = { main: "iface", backup: "backupIface" };
+  for (const id of Object.values(selects)) $(id).addEventListener("change", render);
   $("ipv6").addEventListener("change", render);
 
   refresh(); // после перезагрузки страницы браузер может сохранить галочку
 
   function resetIfaces() {
-    $("iface").replaceChildren();
-    $("ifaceRow").hidden = true;
+    for (const id of Object.values(selects)) {
+      $(id).replaceChildren();
+      $(`${id}Row`).hidden = true;
+    }
   }
 
   function render() {
@@ -97,14 +99,20 @@
     if (!ready) return;
     let r;
     try {
-      r = buildWithBackup(state.configText, state.profile, backup ? state.backup : null, { iface: $("iface").value, disableIpv6: $("ipv6").checked });
+      if (backup && state.backupText === state.profileText) throw new UserError("Основной и запасной профиль одинаковые. Выберите разные файлы.");
+      r = buildWithBackup(state.configText, state.profile, backup ? state.backup : null, {
+        iface: $("iface").value,
+        backupIface: $("backupIface").value,
+        disableIpv6: $("ipv6").checked,
+      });
     } catch (e) {
       if (e.choices) {
-        $("iface").replaceChildren(
+        const id = selects[e.role];
+        $(id).replaceChildren(
           new Option("Выберите…", ""),
           ...e.choices.map((c) => new Option(c.label ? `${c.label} (${c.name})` : c.name, c.name))
         );
-        $("ifaceRow").hidden = false;
+        $(`${id}Row`).hidden = false;
       }
       $("error").textContent = message(e);
       $("error").hidden = false;
@@ -131,15 +139,17 @@
   $("download").addEventListener("click", () => save(state.output, "startup-config-antizapret.txt"));
   $("oldConf").addEventListener("click", () => save(stripAsc(state.profileText), "antizapret-keenetic.conf"));
 
-  $("copyOvpn").addEventListener("click", async (ev) => {
-    const btn = ev.currentTarget;
+  $("copyOvpn").addEventListener("click", (ev) => copyProfile(ev.currentTarget, state.profileText));
+  $("copyBackup").addEventListener("click", (ev) => copyProfile(ev.currentTarget, state.backupText));
+
+  async function copyProfile(btn, text) {
     const label = "Скопировать подготовленный профиль";
     try {
-      await navigator.clipboard.writeText(prepareOvpn(wantsBackup() ? state.backupText : state.profileText));
+      await navigator.clipboard.writeText(prepareOvpn(text));
       btn.textContent = "Скопировано";
     } catch {
       btn.textContent = "Браузер запретил копирование";
     }
     setTimeout(() => (btn.textContent = label), 2000);
-  });
+  }
 })();

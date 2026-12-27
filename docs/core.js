@@ -7,6 +7,9 @@
   const BOOTSTRAP_DNS = ["77.88.8.8", "9.9.9.9", "94.140.14.14"];
   const VPN_IFACE = /^(Wireguard|OpenVPN|SSTP|IKE|Proxy|OpkgTun|ZeroTier)/i;
 
+  // Имена, которые страница советует дать подключениям OpenVPN: сам профиль в startup-config не хранится.
+  const OVPN_NAMES = { main: "AZ-main", backup: "AZ-backup" };
+
   class UserError extends Error {}
 
   const ipToInt = (ip) => {
@@ -121,10 +124,8 @@
   function buildWithBackup(configText, profile, backup, opts = {}) {
     const main = buildConfig(configText, profile, opts);
     if (!backup) return main;
-    if (profile.type !== "wireguard" || backup.type !== "openvpn") {
-      throw new UserError("Запасным может быть только OpenVPN, а основным — WireGuard или AmneziaWG.");
-    }
-    const spare = buildConfig(main.text, backup, { ...opts, standby: true });
+    if (backup.type !== "openvpn") throw new UserError("Запасным может быть только OpenVPN.");
+    const spare = buildConfig(main.text, backup, { ...opts, iface: opts.backupIface, exclude: main.iface, standby: true });
     return {
       ...spare,
       iface: main.iface,
@@ -160,7 +161,7 @@
       added.push(...items);
     };
 
-    const vpn = pickVpn(ifaces, body, profile, opts.iface);
+    const vpn = pickVpn(ifaces, body, profile, opts);
     const vpnAliases = aliases(vpn, body);
     const vpnLabel = `${vpn.name}`;
 
@@ -363,17 +364,19 @@
     return null;
   }
 
-  function pickVpn(ifaces, body, profile, wanted) {
+  function pickVpn(ifaces, body, profile, { iface, exclude, standby }) {
     if (profile.type === "openvpn") {
-      const list = ifaces.filter((b) => /^OpenVPN\d+$/.test(b.name));
+      const title = (b) => (body(b).find((l) => l.startsWith("description ")) || "").slice(12).replace(/^"|"$/g, "");
+      const role = standby ? "backup" : "main";
+      const list = ifaces.filter((b) => /^OpenVPN\d+$/.test(b.name) && b.name !== exclude);
+      if (!list.length && /^OpenVPN/.test(exclude || "")) throw new UserError("В роутере только одно подключение OpenVPN. Добавьте и запасное (шаг 1), затем скачайте startup-config заново.");
       if (!list.length) throw new UserError("В startup-config нет подключения OpenVPN. Сначала создайте его в роутере (шаг 1), затем скачайте startup-config заново.");
-      const found = list.length === 1 ? list[0] : list.find((b) => b.name === wanted);
+      const named = list.filter((b) => title(b) === OVPN_NAMES[role]);
+      const found = list.find((b) => b.name === iface) || (named.length === 1 && named[0]) || (list.length === 1 && list[0]);
       if (found) return found;
-      const e = new UserError("В роутере несколько подключений OpenVPN. Выберите нужное.");
-      e.choices = list.map((b) => ({
-        name: b.name,
-        label: (body(b).find((l) => l.startsWith("description ")) || "").slice(12).replace(/^"|"$/g, ""),
-      }));
+      const e = new UserError(`В роутере несколько подключений OpenVPN. Выберите ${standby ? "запасное" : "основное"} в шаге 2.`);
+      e.role = role;
+      e.choices = list.map((b) => ({ name: b.name, label: title(b) }));
       throw e;
     }
     const found = ifaces.filter((b) => {

@@ -186,6 +186,22 @@ test("запасной OpenVPN: основной включён, запасно�
   assert.equal(buildWithBackup(r.text, parseProfile(conf()), parseProfile(ovpn)).changed, false);
 });
 
+test("OpenVPN + запасной OpenVPN с другого сервера: роли по именам или по выбору", () => {
+  const two = (a, b) => router(`interface OpenVPN1\n    description ${b}\n    up\n!\n`).replace(/(interface OpenVPN0\n)(    description .*\n)?/, `$1    description ${a}\n`);
+  const other = parseProfile(ovpn.replaceAll("vpn.example.com", "two.example.org"));
+  const off = (r) => ["OpenVPN0", "OpenVPN1"].filter((n) => /\n {4}down\n/.test(r.text.split(`interface ${n}\n`)[1].split("\n!\n")[0] + "\n"));
+  const run = (src, opts) => buildWithBackup(src, parseProfile(ovpn), other, opts);
+
+  const r = run(two('"AZ-backup"', "AZ-main"));
+  assert.deepEqual([r.iface, off(r)], ["OpenVPN1", ["OpenVPN0"]]);
+  assert.ok(r.text.includes("ip name-server 77.88.8.8 vpn.example.com") && r.text.includes("ip name-server 77.88.8.8 two.example.org"));
+  assert.equal(run(r.text).changed, false);
+
+  assert.throws(() => run(two("a", "b")), (e) => e.role === "main" && e.choices.length === 2);
+  assert.deepEqual(off(run(two("a", "b"), { iface: "OpenVPN0" })), ["OpenVPN1"]); // оставшееся — запасное
+  assert.throws(() => run(router()), /только одно подключение/);
+});
+
 for (const [name, fn] of [
   ["запасной не OpenVPN", () => buildWithBackup(router(), parseProfile(conf()), parseProfile(conf()))],
   ["профиль для всего трафика", () => parseProfile(conf({ allowed: "0.0.0.0/0, ::/0" }))],

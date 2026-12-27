@@ -23,7 +23,7 @@
       <h2>До начала: что должно быть на роутере</h2>
       <ul>
         <li><b>Версия KeeneticOS.</b> Для AWG 2.0 — 5.1 или новее. Для AmneziaWG 1.5 лучше 5.1, но подойдёт и 4.2.1. Для OpenVPN и WireGuard (<code>-wg.conf</code>) — 4.0 или новее</li>
-        <li><b>Компонент для вашего профиля.</b> Для <code>.conf</code> — <b>WireGuard VPN</b>, для <code>.ovpn</code> — <b>Клиент и сервер OpenVPN</b>. С запасным OpenVPN нужны оба</li>
+        <li><b>Компонент для вашего профиля.</b> Для <code>.conf</code> — <b>WireGuard VPN</b>, для <code>.ovpn</code> — <b>Клиент и сервер OpenVPN</b>. Если основной <code>.conf</code>, а запасной <code>.ovpn</code>, нужны оба</li>
         <li><b>Резервная копия.</b> Скачайте <code>startup-config</code> и отложите</li>
       </ul>
       <p><b>Проверьте, что компонент установлен: по умолчанию его может не быть.</b> Это касается и WireGuard, и OpenVPN. AmneziaWG 1.5 и AWG 2.0 работают через компонент <b>WireGuard VPN</b>, отдельного для них нет.</p>
@@ -37,9 +37,9 @@
       <p class="status" id="profileStatus" role="status"></p>
 
       <div id="backupBox">
-        <label class="check"><input type="checkbox" id="useBackup" /> <span><b>Добавить запасной OpenVPN</b> к файлу <code>.conf</code>: на него можно перейти, если провайдер заблокирует основной VPN</span></label>
+        <label class="check"><input type="checkbox" id="useBackup" /> <span><b>Добавить запасной OpenVPN</b>: на него можно перейти, если основной VPN перестанет работать</span></label>
         <div id="backupFile" hidden>
-          <label class="file">Выберите <code>antizapret-….ovpn</code> с того же сервера<input type="file" id="backup" accept=".ovpn,.txt" /></label>
+          <label class="file">Выберите запасной <code>antizapret-….ovpn</code>. Лучше с другого сервера: он выручит, даже если основной сервер недоступен<input type="file" id="backup" accept=".ovpn,.txt" /></label>
           <p class="status" id="backupStatus" role="status"></p>
         </div>
       </div>
@@ -53,11 +53,19 @@
         </ol>
       </div>
       <div id="ovpnHelp" hidden>
-        <h3 id="ovpnTitle">Создайте подключение в роутере</h3>
+        <h3>Добавьте OpenVPN в роутер</h3>
         <ol>
           <li><button type="button" id="copyOvpn">Скопировать подготовленный профиль</button></li>
           <li>В <a href="http://my.keenetic.net" target="_blank" rel="noreferrer">настройках роутера</a>: <b>Интернет</b> → <b>Другие подключения</b> → <b>Добавить подключение</b>, тип <b>OpenVPN</b></li>
-          <li>Введите любое название, вставьте профиль в поле <b>Конфигурация OpenVPN</b> и сохраните</li>
+          <li>Введите название <code>AZ-main</code>, вставьте профиль в поле <b>Конфигурация OpenVPN</b> и сохраните</li>
+        </ol>
+      </div>
+      <div id="backupHelp" hidden>
+        <h3>Добавьте запасной OpenVPN в роутер</h3>
+        <ol>
+          <li><button type="button" id="copyBackup">Скопировать подготовленный профиль</button></li>
+          <li>В <a href="http://my.keenetic.net" target="_blank" rel="noreferrer">настройках роутера</a>: <b>Интернет</b> → <b>Другие подключения</b> → <b>Добавить подключение</b>, тип <b>OpenVPN</b></li>
+          <li>Введите название <code>AZ-backup</code>, вставьте профиль в поле <b>Конфигурация OpenVPN</b> и сохраните</li>
         </ol>
       </div>
       <p id="switches" hidden>Переключатели в подключениях не трогайте: генератор выставит их сам.</p>
@@ -68,7 +76,8 @@
       <p>Только после шага 1: <b>Управление</b> → <b>Настройки системы</b> → <b>Системные файлы</b> → <code>startup-config</code> → <b>Сохранить на компьютер</b>.</p>
       <label class="file">Выберите startup-config<input type="file" id="config" accept=".txt,.cfg,text/plain" /></label>
       <p class="status" id="configStatus" role="status"></p>
-      <label id="ifaceRow" hidden>Подключение OpenVPN <select id="iface"></select></label>
+      <label id="ifaceRow" hidden>Основной OpenVPN <select id="iface"></select></label>
+      <label id="backupIfaceRow" hidden>Запасной OpenVPN <select id="backupIface"></select></label>
       <label class="check"><input type="checkbox" id="ipv6" checked /> Отключить IPv6 у провайдера (рекомендуется, иначе часть сайтов пойдёт мимо VPN)</label>
     </section>
 
@@ -88,13 +97,13 @@
           <li>Заново подключите устройство к Wi-Fi. Выключите на нём «Частный DNS» и защищённый DNS в браузере: они работают мимо AntiZapret</li>
         </ol>
         <div id="backupUse" hidden>
-          <h3>Если основной VPN заблокируют</h3>
+          <h3>Если основной VPN перестал работать</h3>
           <ol>
             <li>В <b>Других подключениях</b> выключите основной VPN</li>
-            <li>Включите OpenVPN и дождитесь подключения</li>
-            <li>Сайты не открываются — заново подключите устройство к Wi-Fi</li>
+            <li>Включите запасной <code>AZ-backup</code> и дождитесь подключения</li>
+            <li>Заново подключите устройство к Wi-Fi. Если запасной с другого сервера, сайты могут открыться не сразу: старые адреса помнятся до 5 минут. Не хотите ждать — перезагрузите роутер</li>
           </ol>
-          <p>Обратно — так же. Оба сразу не включайте. Сам роутер надёжно переключать их не умеет. Проверьте переключение один раз заранее. Если недоступен сам сервер, запасной VPN не поможет.</p>
+          <p>Обратно — так же. Оба сразу не включайте. Сам роутер надёжно переключать их не умеет. Проверьте переключение один раз заранее. Запасной с того же сервера спасает от блокировки протокола, но не от отказа сервера.</p>
         </div>
         <h3>Если не работает</h3>
         <ul>
