@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; form-action 'none'; base-uri 'none'" />
+  <title>AntiZapret → Keenetic · генератор настроек</title>
+  <meta name="description" content="Добавляет в startup-config роутера Keenetic маршруты и DNS для AntiZapret. Файлы не покидают браузер." />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="hero">
+    <a class="brand" href="https://github.com/Kirito0098/AntiZapret-Keenetic">AntiZapret<span> → Keenetic</span></a>
+    <h1>Генератор настроек Keenetic</h1>
+    <p class="lede">Добавит в настройки роутера маршруты и DNS для AntiZapret. Терминал не нужен: скачали файл, обработали здесь, загрузили обратно.</p>
+    <p class="note"><strong>Файлы остаются в браузере.</strong> Странице запрещено отправлять данные в сеть. Не пересылайте <code>startup-config</code> другим: в нём есть данные вашего роутера.</p>
+    <p class="note warn"><strong>Пробная версия.</strong> На живом роутере ещё не проверена. Сохраните исходный <code>startup-config</code>: он вернёт прежние настройки.</p>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2><span class="step">1</span> Профиль VPN</h2>
+      <p>Нужен файл <code>antizapret-….conf</code> (WireGuard, AmneziaWG) или <code>antizapret-….ovpn</code>.</p>
+      <label class="file">Выберите профиль<input type="file" id="profile" accept=".conf,.ovpn,.txt" /></label>
+      <p class="status" id="profileStatus" role="status"></p>
+
+      <div id="wgHelp" hidden>
+        <h3>Загрузите этот же файл в роутер</h3>
+        <ol>
+          <li><b>Интернет</b> → <b>Другие подключения</b> → раздел WireGuard → <b>Загрузить из файла</b></li>
+          <li>Включите подключение. <b>Использовать для выхода в интернет</b> не включайте</li>
+        </ol>
+      </div>
+      <div id="ovpnHelp" hidden>
+        <h3>Создайте подключение в роутере</h3>
+        <ol>
+          <li><button type="button" id="copyOvpn">Скопировать подготовленный профиль</button></li>
+          <li><b>Интернет</b> → <b>Другие подключения</b> → <b>Добавить подключение</b>, тип <b>OpenVPN</b></li>
+          <li>Вставьте профиль в поле <b>Конфигурация OpenVPN</b>, сохраните и включите подключение</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2><span class="step">2</span> Настройки роутера</h2>
+      <p>Только после шага 1: <b>Управление</b> → <b>Настройки системы</b> → <b>Системные файлы</b> → <code>startup-config</code> → <b>Сохранить на компьютер</b>.</p>
+      <label class="file">Выберите startup-config<input type="file" id="config" accept=".txt,.cfg,text/plain" /></label>
+      <p class="status" id="configStatus" role="status"></p>
+      <label id="ifaceRow" hidden>Подключение OpenVPN <select id="iface"></select></label>
+      <label class="check"><input type="checkbox" id="ipv6" checked /> Отключить IPv6 у провайдера (рекомендуется, иначе часть сайтов пойдёт мимо VPN)</label>
+    </section>
+
+    <section class="panel" id="result" aria-live="polite" hidden>
+      <h2><span class="step">3</span> Результат</h2>
+      <p class="error" id="error" role="alert" hidden></p>
+      <div id="ok" hidden>
+        <ul id="notes"></ul>
+        <div id="warnBox" class="note warn" hidden><strong>Обратите внимание</strong><ul id="warnings"></ul></div>
+        <details><summary id="diffTitle"></summary><pre id="diff" tabindex="0"></pre></details>
+        <button type="button" class="primary" id="download">Скачать новый startup-config</button>
+        <h3>Загрузите файл в роутер</h3>
+        <ol>
+          <li>Проверьте, что исходный <code>startup-config</code> сохранён на компьютере</li>
+          <li>Там же, в <b>Системных файлах</b>, нажмите <code>startup-config</code> → <b>Заменить файл</b> и выберите скачанный</li>
+          <li>Дождитесь перезагрузки, затем заново подключите устройство к Wi-Fi</li>
+        </ol>
+        <p>Что-то сломалось? Загрузите исходный файл тем же способом.</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

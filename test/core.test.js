@@ -1,0 +1,159 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { parseProfile, prepareOvpn, buildConfig, parseCidr } = require("../docs/core.js");
+
+const KEY = "A".repeat(43) + "=";
+const conf = (over = {}) => `[Interface]
+PrivateKey = ${"P".repeat(43)}=
+Address = ${over.address || "10.29.8.2/32"}
+DNS = 10.29.8.1
+Jc = 100
+I1 = <b 0xcb00>
+
+[Peer]
+PublicKey = ${KEY}
+Endpoint = ${over.endpoint || "vpn.example.com:52443"}
+AllowedIPs = ${over.allowed || "10.29.8.0/24, 10.30.0.0/15, 104.16.0.0/12"}
+PersistentKeepalive = 15
+`;
+const ovpn = `client\nremote vpn.example.com 50443 udp4\nsetenv FRIENDLY_NAME "AntiZapret vpn.example.com [x]"\n<ca>\nx\n</ca>\n`;
+
+const router = (extra = "", vpnExtra = "") => `! $$$ Model: Keenetic Hopper
+system
+    hostname Keenetic-1111
+!
+user admin
+    password md5 0123
+!
+interface GigabitEthernet1
+    rename ISP
+    security-level public
+    ip address dhcp
+    ip global 700
+    ipv6 address auto
+    ipv6 name-servers auto
+    up
+!
+interface Bridge0
+    rename Home
+    security-level private
+    ip address 192.168.1.1 255.255.255.0
+    up
+!
+interface Wireguard0
+    description work
+    ip address 10.9.0.2 255.255.255.255
+    wireguard peer ${"B".repeat(43)}= !work
+        allow-ips 10.9.0.0 255.255.255.0
+    !
+    up
+!
+interface Wireguard1
+    description az
+    security-level public
+    ip address 10.29.8.2 255.255.255.255
+${vpnExtra}    wireguard peer ${KEY} !az
+        endpoint vpn.example.com:52443
+        allow-ips 10.29.8.0 255.255.255.0
+        allow-ips 10.30.0.0 255.254.0.0
+    !
+    up
+!
+interface OpenVPN0
+    description az-ovpn
+    up
+!
+ip route 192.168.50.0 255.255.255.0 Home auto
+ip name-server 9.9.9.9
+ip name-server 10.0.0.5 corp.local
+ip name-server 10.29.8.1 "" on Wireguard1
+service dns-proxy
+${extra}dns-proxy
+    rebind-protect auto
+    tls upstream 9.9.9.9 sni dns.quad9.net
+!
+`;
+
+test("WireGuard: маршруты, DNS и подсети добавлены, чужое не тронуто", () => {
+  const src = router();
+  const r = buildConfig(src, parseProfile(conf()));
+  assert.equal(r.iface, "Wireguard1");
+  for (const line of [
+    "ip route 1.1.1.1 Wireguard1 auto",
+    "ip route 104.16.0.0 255.240.0.0 Wireguard1 auto",
+    "        allow-ips 8.8.8.8 255.255.255.255",
+    "    no ip name-servers",
+    "    intercept enable",
+    "ip name-server 1.1.1.1",
+    "ip name-server 77.88.8.8 vpn.example.com",
+  ]) assert.ok(r.text.split("\n").includes(line), line);
+  assert.deepEqual(r.removed, [
+    "    ipv6 address auto",
+    "    ipv6 name-servers auto",
+    "ip name-server 9.9.9.9",
+    "    tls upstream 9.9.9.9 sni dns.quad9.net",
+  ]);
+  // Кроме перечисленного, все исходные строки остались и в том же порядке.
+  const out = r.text.split("\n");
+  let pos = -1;
+  for (const line of src.trimEnd().split("\n").filter((l) => !r.removed.includes(l))) {
+    pos = out.indexOf(line, pos + 1);
+    assert.notEqual(pos, -1, line);
+  }
+  // Новые подсети попали в блок нужного подключения, а не рабочего.
+  const work = r.text.slice(r.text.indexOf("interface Wireguard0"), r.text.indexOf("interface Wireguard1"));
+  assert.ok(!work.includes("1.1.1.1"));
+});
+
+test("повторная обработка ничего не меняет", () => {
+  for (const [p, text] of [["wg", conf()], ["ovpn", ovpn]]) {
+    const once = buildConfig(router(), parseProfile(text)).text;
+    const twice = buildConfig(once, parseProfile(text));
+    assert.equal(twice.text, once, p);
+    assert.equal(twice.changed, false, p);
+  }
+});
+
+test("«ip global» снимается только с VPN", () => {
+  const r = buildConfig(router("", "    ip global 500\n"), parseProfile(conf()));
+  assert.ok(!r.text.includes("ip global 500"));
+  assert.ok(r.text.includes("ip global 700"));
+});
+
+test("запись маски через префикс и маршрут через шлюз распознаются", () => {
+  const extra = "ip route 104.16.0.0/12 Wireguard1 auto\nip route 1.1.1.1 10.29.8.1 Wireguard1 auto\n";
+  const r = buildConfig(router(extra), parseProfile(conf()));
+  assert.equal(r.added.filter((l) => /^ip route (104|1\.1)/.test(l)).length, 0);
+});
+
+test("переводы строк Windows сохраняются", () => {
+  const r = buildConfig(router().replace(/\n/g, "\r\n"), parseProfile(conf()));
+  assert.equal(r.text.replace(/\r\n/g, "").includes("\n"), false);
+});
+
+test("OpenVPN: принимает маршруты сервера, своих маршрутов не добавляет", () => {
+  const r = buildConfig(router(), parseProfile(ovpn));
+  assert.equal(r.iface, "OpenVPN0");
+  assert.ok(r.added.includes("    openvpn accept-routes"));
+  assert.ok(!r.added.some((l) => l.startsWith("ip route")));
+  assert.equal(prepareOvpn(prepareOvpn(ovpn)), prepareOvpn(ovpn));
+});
+
+test("несколько OpenVPN: просит выбрать", () => {
+  const src = router("interface OpenVPN1\n    up\n!\n");
+  assert.throws(() => buildConfig(src, parseProfile(ovpn)), (e) => e.choices.length === 2);
+  assert.equal(buildConfig(src, parseProfile(ovpn), { iface: "OpenVPN1" }).iface, "OpenVPN1");
+});
+
+for (const [name, fn] of [
+  ["профиль для всего трафика", () => parseProfile(conf({ allowed: "0.0.0.0/0, ::/0" }))],
+  ["посторонний текст", () => parseProfile("hello")],
+  ["битый AllowedIPs", () => parseProfile(conf({ allowed: "10.0.0.0/33" }))],
+  ["профиль ещё не загружен в роутер", () => buildConfig(router(), parseProfile(conf({ address: "10.29.8.22/32" })))],
+  ["не startup-config", () => buildConfig("hello", parseProfile(conf()))],
+  ["обрезанный startup-config", () => buildConfig(router().split("interface OpenVPN0")[0] + "interface OpenVPN0\n    up", parseProfile(conf()))],
+]) test(`отказ: ${name}`, () => assert.throws(fn, { constructor: require("../docs/core.js").UserError }));
+
+test("parseCidr обнуляет биты узла", () => {
+  assert.deepEqual(parseCidr("104.23.1.9/12"), { net: "104.16.0.0", mask: "255.240.0.0", len: 12 });
+});

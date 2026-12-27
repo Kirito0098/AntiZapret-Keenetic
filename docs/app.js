@@ -1,0 +1,107 @@
+(function () {
+  "use strict";
+  const { parseProfile, prepareOvpn, buildConfig, UserError } = AZKeenetic;
+  const $ = (id) => document.getElementById(id);
+  const state = { profile: null, profileText: "", configText: "", output: "" };
+
+  const message = (e) => (e instanceof UserError ? e.message : `Не удалось обработать файл: ${e.message}`);
+  const fillList = (ul, items) =>
+    ul.replaceChildren(...items.map((t) => Object.assign(document.createElement("li"), { textContent: t })));
+
+  function setStatus(el, text, bad) {
+    el.textContent = text;
+    el.classList.toggle("error", !!bad);
+  }
+
+  $("profile").addEventListener("change", async (ev) => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    state.profile = null;
+    try {
+      state.profileText = await file.text();
+      state.profile = parseProfile(state.profileText);
+      setStatus($("profileStatus"), `${file.name}: ${state.profile.type === "openvpn" ? "OpenVPN" : "WireGuard / AmneziaWG"}`);
+    } catch (e) {
+      setStatus($("profileStatus"), message(e), true);
+    }
+    $("wgHelp").hidden = state.profile?.type !== "wireguard";
+    $("ovpnHelp").hidden = state.profile?.type !== "openvpn";
+    resetIfaces();
+    render();
+  });
+
+  $("config").addEventListener("change", async (ev) => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    try {
+      state.configText = await file.text();
+      setStatus($("configStatus"), file.name);
+    } catch (e) {
+      state.configText = "";
+      setStatus($("configStatus"), message(e), true);
+    }
+    resetIfaces();
+    render();
+  });
+
+  // Иначе повторно скачанный файл с тем же именем браузер не перечитает.
+  for (const id of ["profile", "config"]) $(id).addEventListener("click", (ev) => (ev.target.value = ""));
+
+  $("iface").addEventListener("change", render);
+  $("ipv6").addEventListener("change", render);
+
+  function resetIfaces() {
+    $("iface").replaceChildren();
+    $("ifaceRow").hidden = true;
+  }
+
+  function render() {
+    state.output = "";
+    const ready = state.profile && state.configText;
+    $("result").hidden = !ready;
+    if (!ready) return;
+    let r;
+    try {
+      r = buildConfig(state.configText, state.profile, { iface: $("iface").value, disableIpv6: $("ipv6").checked });
+    } catch (e) {
+      if (e.choices) {
+        $("iface").replaceChildren(
+          new Option("Выберите…", ""),
+          ...e.choices.map((c) => new Option(c.label ? `${c.label} (${c.name})` : c.name, c.name))
+        );
+        $("ifaceRow").hidden = false;
+      }
+      $("error").textContent = message(e);
+      $("error").hidden = false;
+      $("ok").hidden = true;
+      return;
+    }
+    $("error").hidden = true;
+    $("ok").hidden = false;
+    state.output = r.text;
+    fillList($("notes"), r.changed ? r.notes : ["Всё уже настроено, менять нечего."]);
+    fillList($("warnings"), r.warnings);
+    $("warnBox").hidden = !r.warnings.length;
+    $("diffTitle").textContent = `Изменения: добавлено строк — ${r.added.length}, убрано — ${r.removed.length}`;
+    $("diff").textContent = [...r.removed.map((l) => `- ${l}`), ...r.added.map((l) => `+ ${l}`)].join("\n");
+    $("download").disabled = !r.changed;
+  }
+
+  $("download").addEventListener("click", () => {
+    const url = URL.createObjectURL(new Blob([state.output], { type: "text/plain" }));
+    Object.assign(document.createElement("a"), { href: url, download: "startup-config-antizapret.txt" }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  $("copyOvpn").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    const label = "Скопировать подготовленный профиль";
+    try {
+      await navigator.clipboard.writeText(prepareOvpn(state.profileText));
+      btn.textContent = "Скопировано";
+    } catch {
+      btn.textContent = "Браузер запретил копирование";
+    }
+    setTimeout(() => (btn.textContent = label), 2000);
+  });
+})();
