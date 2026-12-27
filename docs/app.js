@@ -45,18 +45,19 @@
 
   $("useBackup").addEventListener("change", refresh);
 
-  const wantsBackup = () => state.profile?.type === "wireguard" && $("useBackup").checked;
+  const wantsBackup = () => state.profile?.type !== "openvpn" && $("useBackup").checked;
 
   function refresh() {
     const wg = state.profile?.type === "wireguard";
     const backup = wantsBackup();
     $("wgHelp").hidden = !wg;
     $("oldFw").hidden = !state.profile?.asc?.command;
-    $("backupBox").hidden = !wg;
+    $("backupBox").hidden = state.profile?.type === "openvpn";
     $("backupFile").hidden = !backup;
     $("ovpnHelp").hidden = !(state.profile?.type === "openvpn" || (backup && state.backup));
     $("ovpnTitle").textContent = backup ? "Добавьте запасной OpenVPN в роутер" : "Создайте подключение в роутере";
     $("backupUse").hidden = !backup;
+    $("switches").hidden = !state.profile;
     resetIfaces();
     render();
   }
@@ -80,6 +81,8 @@
 
   $("iface").addEventListener("change", render);
   $("ipv6").addEventListener("change", render);
+
+  refresh(); // после перезагрузки страницы браузер может сохранить галочку
 
   function resetIfaces() {
     $("iface").replaceChildren();

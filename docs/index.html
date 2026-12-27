@@ -36,8 +36,8 @@
       <label class="file">Выберите профиль<input type="file" id="profile" accept=".conf,.ovpn,.txt" /></label>
       <p class="status" id="profileStatus" role="status"></p>
 
-      <div id="backupBox" hidden>
-        <label class="check"><input type="checkbox" id="useBackup" /> Добавить запасной OpenVPN: на него можно перейти, если провайдер заблокирует основной VPN</label>
+      <div id="backupBox">
+        <label class="check"><input type="checkbox" id="useBackup" /> <span><b>Добавить запасной OpenVPN</b> к файлу <code>.conf</code>: на него можно перейти, если провайдер заблокирует основной VPN</span></label>
         <div id="backupFile" hidden>
           <label class="file">Выберите <code>antizapret-….ovpn</code> с того же сервера<input type="file" id="backup" accept=".ovpn,.txt" /></label>
           <p class="status" id="backupStatus" role="status"></p>
@@ -60,7 +60,7 @@
           <li>Введите любое название, вставьте профиль в поле <b>Конфигурация OpenVPN</b> и сохраните</li>
         </ol>
       </div>
-      <p>Переключатели в подключениях не трогайте: генератор выставит их сам.</p>
+      <p id="switches" hidden>Переключатели в подключениях не трогайте: генератор выставит их сам.</p>
     </section>
 
     <section class="panel">
