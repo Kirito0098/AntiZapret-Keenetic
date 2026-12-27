@@ -105,6 +105,16 @@ test("WireGuard: маршруты, DNS и подсети добавлены, ч�
   assert.ok(!work.includes("1.1.1.1"));
 });
 
+test("AWG 2.0: своя подсеть, параметры маскировки в роутере не тронуты", () => {
+  const asc = '    wireguard asc 4 8 120 64 53 1-2 3-4 5-6 7-8 78 8 "<b 0xc3>"\n';
+  const src = router("", asc).replaceAll("10.29.8.2", "10.29.9.2");
+  const text = conf({ address: "10.29.9.2/32", allowed: "10.29.9.0/24, 10.29.8.1/32, 10.30.0.0/15" })
+    .replace("Jc = 100", "S3 = 78\nS4 = 8\nH1 = 1-2\nH4 = 7-8");
+  const r = buildConfig(src, parseProfile(text));
+  assert.ok(r.text.includes(asc));
+  assert.ok(r.added.includes("ip route 10.29.8.1 Wireguard1 auto"));
+});
+
 test("повторная обработка ничего не меняет", () => {
   for (const [p, text] of [["wg", conf()], ["ovpn", ovpn]]) {
     const once = buildConfig(router(), parseProfile(text)).text;
