@@ -1,14 +1,13 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parseProfile, prepareOvpn, buildConfig, parseCidr } = require("../docs/core.js");
+const { parseProfile, prepareOvpn, stripAsc, buildConfig, parseCidr } = require("../docs/core.js");
 
 const KEY = "A".repeat(43) + "=";
 const conf = (over = {}) => `[Interface]
 PrivateKey = ${"P".repeat(43)}=
 Address = ${over.address || "10.29.8.2/32"}
 DNS = 10.29.8.1
-Jc = 100
-I1 = <b 0xcb00>
+${over.asc || ""}
 
 [Peer]
 PublicKey = ${KEY}
@@ -82,6 +81,7 @@ test("WireGuard: маршруты, DNS и подсети добавлены, ч�
     "ip route 1.1.1.1 Wireguard1 auto",
     "ip route 104.16.0.0 255.240.0.0 Wireguard1 auto",
     "        allow-ips 8.8.8.8 255.255.255.255",
+    "    ip address 10.29.8.2 255.255.255.0",
     "    no ip name-servers",
     "    intercept enable",
     "ip name-server 1.1.1.1",
@@ -90,7 +90,9 @@ test("WireGuard: маршруты, DNS и подсети добавлены, ч�
   assert.deepEqual(r.removed, [
     "    ipv6 address auto",
     "    ipv6 name-servers auto",
+    "    ip address 10.29.8.2 255.255.255.255",
     "ip name-server 9.9.9.9",
+    'ip name-server 10.29.8.1 "" on Wireguard1',
     "    tls upstream 9.9.9.9 sni dns.quad9.net",
   ]);
   // Кроме перечисленного, все исходные строки остались и в том же порядке.
@@ -108,8 +110,7 @@ test("WireGuard: маршруты, DNS и подсети добавлены, ч�
 test("AWG 2.0: своя подсеть, параметры маскировки в роутере не тронуты", () => {
   const asc = '    wireguard asc 4 8 120 64 53 1-2 3-4 5-6 7-8 78 8 "<b 0xc3>"\n';
   const src = router("", asc).replaceAll("10.29.8.2", "10.29.9.2");
-  const text = conf({ address: "10.29.9.2/32", allowed: "10.29.9.0/24, 10.29.8.1/32, 10.30.0.0/15" })
-    .replace("Jc = 100", "S3 = 78\nS4 = 8\nH1 = 1-2\nH4 = 7-8");
+  const text = conf({ address: "10.29.9.2/32", allowed: "10.29.9.0/24, 10.29.8.1/32, 10.30.0.0/15", asc: "Jc = 4\nS3 = 78\nS4 = 8\nH1 = 1-2\nH4 = 7-8" });
   const r = buildConfig(src, parseProfile(text));
   assert.ok(r.text.includes(asc));
   assert.ok(r.added.includes("ip route 10.29.8.1 Wireguard1 auto"));
@@ -122,6 +123,23 @@ test("повторная обработка ничего не меняет", () 
     assert.equal(twice.text, once, p);
     assert.equal(twice.changed, false, p);
   }
+});
+
+const awg15 = conf({ asc: "Jc = 100\nJmin = 20\nJmax = 100\nS1 = 0\nS2 = 0\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\nI1 = <b 0xcb00>" });
+
+test("AmneziaWG 1.5 на старой прошивке: параметры встают перед peer нужного подключения", () => {
+  const lines = buildConfig(router(), parseProfile(awg15)).text.split("\n");
+  const i = lines.indexOf("    wireguard asc 100 20 100 0 0 1 2 3 4");
+  assert.ok(lines[i + 1].startsWith(`    wireguard peer ${KEY}`));
+  assert.equal(lines.filter((l) => l.includes("wireguard asc")).length, 1);
+  const clean = stripAsc(awg15);
+  assert.ok(!/^(Jc|S1|H4|I1) =/m.test(clean));
+  assert.equal(parseProfile(clean).allowed.length, 3);
+  assert.equal(parseProfile(clean).asc, null);
+});
+
+test("AWG 2.0 без параметров в роутере: отказ, а не молчаливая порча", () => {
+  assert.throws(() => buildConfig(router(), parseProfile(awg15.replace("H1 = 1", "H1 = 1-5"))), /5\.1/);
 });
 
 test("«ip global» снимается только с VPN", () => {

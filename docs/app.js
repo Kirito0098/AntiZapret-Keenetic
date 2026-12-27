@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  const { parseProfile, prepareOvpn, buildConfig, UserError } = AZKeenetic;
+  const { parseProfile, prepareOvpn, stripAsc, buildConfig, UserError } = AZKeenetic;
   const $ = (id) => document.getElementById(id);
   const state = { profile: null, profileText: "", configText: "", output: "" };
 
@@ -25,6 +25,7 @@
       setStatus($("profileStatus"), message(e), true);
     }
     $("wgHelp").hidden = state.profile?.type !== "wireguard";
+    $("oldFw").hidden = !state.profile?.asc?.command;
     $("ovpnHelp").hidden = state.profile?.type !== "openvpn";
     resetIfaces();
     render();
@@ -87,11 +88,14 @@
     $("download").disabled = !r.changed;
   }
 
-  $("download").addEventListener("click", () => {
-    const url = URL.createObjectURL(new Blob([state.output], { type: "text/plain" }));
-    Object.assign(document.createElement("a"), { href: url, download: "startup-config-antizapret.txt" }).click();
+  function save(text, name) {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    Object.assign(document.createElement("a"), { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
+  }
+
+  $("download").addEventListener("click", () => save(state.output, "startup-config-antizapret.txt"));
+  $("oldConf").addEventListener("click", () => save(stripAsc(state.profileText), "antizapret-keenetic.conf"));
 
   $("copyOvpn").addEventListener("click", async (ev) => {
     const btn = ev.currentTarget;

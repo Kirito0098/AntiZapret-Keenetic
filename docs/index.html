@@ -22,7 +22,7 @@
     <section class="panel">
       <h2>До начала: что должно быть на роутере</h2>
       <ul>
-        <li><b>Версия KeeneticOS.</b> Для AmneziaWG 1.5 и AWG 2.0 (<code>-am.conf</code>) — 5.1 или новее. Для OpenVPN и WireGuard (<code>-wg.conf</code>) — 4.0 или новее</li>
+        <li><b>Версия KeeneticOS.</b> Для AWG 2.0 — 5.1 или новее. Для AmneziaWG 1.5 лучше 5.1, но подойдёт и 4.2.1. Для OpenVPN и WireGuard (<code>-wg.conf</code>) — 4.0 или новее</li>
         <li><b>Компонент для вашего профиля.</b> Для <code>.conf</code> — <b>WireGuard VPN</b>, для <code>.ovpn</code> — <b>Клиент и сервер OpenVPN</b></li>
         <li><b>Резервная копия.</b> Скачайте <code>startup-config</code> и отложите</li>
       </ul>
@@ -32,12 +32,13 @@
 
     <section class="panel">
       <h2><span class="step">1</span> Профиль VPN</h2>
-      <p>Нужен файл <code>antizapret-….conf</code> (WireGuard, AmneziaWG 1.5, AWG 2.0) или <code>antizapret-….ovpn</code>.</p>
+      <p>Нужен файл <code>antizapret-….conf</code> (WireGuard, AmneziaWG 1.5, AWG 2.0) или <code>antizapret-….ovpn</code>. AntiZapret советует OpenVPN, а AmneziaWG — если роутер слабый и по OpenVPN медленно.</p>
       <label class="file">Выберите профиль<input type="file" id="profile" accept=".conf,.ovpn,.txt" /></label>
       <p class="status" id="profileStatus" role="status"></p>
 
       <div id="wgHelp" hidden>
-        <h3>Загрузите этот же файл в роутер</h3>
+        <p id="oldFw" hidden>KeeneticOS <b>старее 5.1</b>? Загружайте в роутер упрощённый файл: <button type="button" id="oldConf">Скачать для KeeneticOS 4.2–5.0</button> Параметры маскировки генератор добавит сам, кроме <code>I1</code>: старые прошивки его не поддерживают. На этой странице оставьте выбранным исходный профиль.</p>
+        <h3>Загрузите файл в роутер</h3>
         <ol>
           <li><b>Интернет</b> → <b>Другие подключения</b> → раздел WireGuard → <b>Загрузить из файла</b></li>
           <li>Включите подключение. <b>Использовать для выхода в интернет</b> не включайте</li>
@@ -74,9 +75,15 @@
         <ol>
           <li>Проверьте, что исходный <code>startup-config</code> сохранён на компьютере</li>
           <li>Там же, в <b>Системных файлах</b>, нажмите <code>startup-config</code> → <b>Заменить файл</b> и выберите скачанный</li>
-          <li>Дождитесь перезагрузки, затем заново подключите устройство к Wi-Fi</li>
+          <li>Дождитесь перезагрузки. В <b>Других подключениях</b> проверьте, что VPN включён</li>
+          <li>Заново подключите устройство к Wi-Fi. Выключите на нём «Частный DNS» и защищённый DNS в браузере: они работают мимо AntiZapret</li>
         </ol>
-        <p>Что-то сломалось? Загрузите исходный файл тем же способом.</p>
+        <h3>Если не работает</h3>
+        <ul>
+          <li><b>VPN подключён, но данные не идут.</b> Проверьте из роутера пинг адреса из строки <code>DNS</code> профиля. Ответа нет — вероятно, провайдер блокирует протокол или адрес сервера. С обычного WireGuard перейдите на AmneziaWG или OpenVPN</li>
+          <li><b>Заблокированные сайты не открываются, остальные работают.</b> Дело в DNS. Установите компонент <b>Фильтрация контента и блокировка рекламы при помощи облачных сервисов</b> и проверьте в <b>Интернет-фильтрах</b>, что «Транзит запросов» выключен</li>
+          <li><b>Пропал интернет.</b> Загрузите исходный <code>startup-config</code> тем же способом</li>
+        </ul>
       </div>
     </section>
   </main>

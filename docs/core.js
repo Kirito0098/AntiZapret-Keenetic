@@ -67,7 +67,20 @@
     const address = list(f.address).map(parseAddress).find(Boolean);
     if (!allowed.length || !address) throw new UserError("В профиле нет адресов IPv4.");
     const host = f.endpoint[0].replace(/:\d+$/, "");
-    return { type: "wireguard", publicKey: f.publickey[0], address, allowed, hosts: [host] };
+    return { type: "wireguard", publicKey: f.publickey[0], address, allowed, hosts: [host], asc: parseAsc(f) };
+  }
+
+  /** Маскировка AmneziaWG. command: null — параметры понимает только KeeneticOS 5.1+ (AWG 2.0). */
+  function parseAsc(f) {
+    if (!f.jc) return null;
+    const v = ["jc", "jmin", "jmax", "s1", "s2", "h1", "h2", "h3", "h4"].map((k) => f[k]?.[0]);
+    const simple = !f.s3 && !f.s4 && v.every((x) => /^\d+$/.test(x || ""));
+    return { command: simple ? `wireguard asc ${v.join(" ")}` : null };
+  }
+
+  /** Профиль без параметров AmneziaWG: иначе KeeneticOS до 5.1 его не примет. */
+  function stripAsc(text) {
+    return String(text).split("\n").filter((l) => !/^\s*(jc|jmin|jmax|[sh][1-4]|i[1-5])\s*=/i.test(l)).join("\n");
   }
 
   const parseAddress = (s) => {
@@ -147,6 +160,20 @@
       }
     } else {
       const peer = findPeer(lines, vpn, profile.publicKey);
+      for (let i = vpn.start + 1; i < vpn.end; i++) {
+        if (/^ip address [\d.]+ ?(255\.255\.255\.255|\/32)$/.test(lines[i].trim())) {
+          drop(i);
+          insert(i, [`    ip address ${profile.address} 255.255.255.0`]);
+          notes.push(`${vpnLabel}: маска адреса изменена на /24, чтобы роутер видел шлюз VPN`);
+        }
+      }
+      if (profile.asc && !body(vpn).some((l) => l.startsWith("wireguard asc "))) {
+        if (!profile.asc.command) {
+          throw new UserError("Роутер не сохранил параметры AWG 2.0. Нужна KeeneticOS 5.1 или новее: обновите роутер, удалите подключение и загрузите профиль заново.");
+        }
+        insert(peer.start, [`    ${profile.asc.command}`]);
+        notes.push(`${vpnLabel}: добавлены параметры маскировки AmneziaWG`);
+      }
       const have = new Set();
       for (let i = peer.start + 1; i < peer.end; i++) {
         const m = lines[i].trim().match(/^allow-ips ([\d.]+)(?:\s*(\/\d+|[\d.]+))?/);
@@ -163,6 +190,7 @@
     if (profile.type === "wireguard") {
       const have = new Set();
       let foreign = 0;
+      const own = parseCidr(`${profile.address}/24`); // уже есть у самого подключения
       const wanted = new Map([...DNS.map(parseCidr), ...profile.allowed].map((c) => [`${c.net} ${c.mask}`, c]));
       for (const line of lines) {
         const m = line.match(/^ip route ([\d.]+)(\/\d+)?(?: (\d+\.\d+\.\d+\.\d+|\/\d+)(?= ))?(.*)$/);
@@ -175,7 +203,7 @@
         else foreign++;
       }
       for (const [key, c] of wanted) {
-        if (!have.has(key)) tail.push(`ip route ${c.len === 32 ? c.net : key} ${vpn.name} auto`);
+        if (!have.has(key) && key !== `${own.net} ${own.mask}`) tail.push(`ip route ${c.len === 32 ? c.net : key} ${vpn.name} auto`);
       }
       if (tail.length) notes.push(`Добавлено маршрутов через ${vpnLabel} — ${tail.length}`);
       if (foreign) warnings.push(`Для ${foreign} адресов в роутере уже есть маршруты через другое подключение. Проверьте их в разделе «Маршрутизация».`);
@@ -224,7 +252,7 @@
         return;
       }
       if (!on && DNS.includes(server)) haveDns.add(server);
-      else if (!on || wanNames.has(on)) {
+      else if (!on || wanNames.has(on) || (profile.type === "wireguard" && vpnAliases.has(on))) {
         drop(i);
         oldDns.push(server);
       } else if (!vpnAliases.has(on)) {
@@ -336,6 +364,6 @@
     return found[0];
   }
 
-  root.AZKeenetic = { UserError, parseCidr, parseProfile, prepareOvpn, buildConfig };
+  root.AZKeenetic = { UserError, parseCidr, parseProfile, prepareOvpn, stripAsc, buildConfig };
   if (typeof module !== "undefined") module.exports = root.AZKeenetic;
 })(typeof globalThis !== "undefined" ? globalThis : this);
