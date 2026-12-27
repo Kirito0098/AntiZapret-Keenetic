@@ -117,6 +117,25 @@
     return blocks;
   }
 
+  /** Основной VPN включён, запасной OpenVPN настроен и выключен: два сразу спорили бы за маршруты. */
+  function buildWithBackup(configText, profile, backup, opts = {}) {
+    const main = buildConfig(configText, profile, opts);
+    if (!backup) return main;
+    if (profile.type !== "wireguard" || backup.type !== "openvpn") {
+      throw new UserError("Запасным может быть только OpenVPN, а основным — WireGuard или AmneziaWG.");
+    }
+    const spare = buildConfig(main.text, backup, { ...opts, standby: true });
+    return {
+      ...spare,
+      iface: main.iface,
+      changed: main.changed || spare.changed,
+      added: [...main.added, ...spare.added],
+      removed: [...main.removed, ...spare.removed],
+      notes: [...main.notes, ...spare.notes],
+      warnings: unique([...main.warnings, ...spare.warnings]),
+    };
+  }
+
   function buildConfig(configText, profile, opts = {}) {
     const raw = String(configText).replace(/^\uFEFF/, "");
     const eol = raw.includes("\r\n") ? "\r\n" : "\n";
@@ -151,6 +170,12 @@
         drop(i);
         notes.push(`${vpnLabel}: выключен выход в интернет через VPN, иначе через него пошёл бы весь трафик`);
       }
+    }
+    const power = opts.standby ? "down" : "up";
+    if (!body(vpn).includes(power)) {
+      for (let i = vpn.start + 1; i < vpn.end; i++) if (/^(up|down)$/.test(lines[i].trim())) drop(i);
+      insert(vpn.end, [`    ${power}`]);
+      notes.push(opts.standby ? `${vpnLabel}: запасное подключение выключено до переключения вручную` : `${vpnLabel}: подключение включено`);
     }
     if (profile.type === "openvpn") {
       if (!body(vpn).includes("openvpn accept-routes")) {
@@ -364,6 +389,6 @@
     return found[0];
   }
 
-  root.AZKeenetic = { UserError, parseCidr, parseProfile, prepareOvpn, stripAsc, buildConfig };
+  root.AZKeenetic = { UserError, parseCidr, parseProfile, prepareOvpn, stripAsc, buildConfig, buildWithBackup };
   if (typeof module !== "undefined") module.exports = root.AZKeenetic;
 })(typeof globalThis !== "undefined" ? globalThis : this);

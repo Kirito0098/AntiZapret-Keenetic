@@ -1,8 +1,8 @@
 (function () {
   "use strict";
-  const { parseProfile, prepareOvpn, stripAsc, buildConfig, UserError } = AZKeenetic;
+  const { parseProfile, prepareOvpn, stripAsc, buildWithBackup, UserError } = AZKeenetic;
   const $ = (id) => document.getElementById(id);
-  const state = { profile: null, profileText: "", configText: "", output: "" };
+  const state = { profile: null, profileText: "", backup: null, backupText: "", configText: "", output: "" };
 
   const message = (e) => (e instanceof UserError ? e.message : `Не удалось обработать файл: ${e.message}`);
   const fillList = (ul, items) =>
@@ -24,12 +24,42 @@
     } catch (e) {
       setStatus($("profileStatus"), message(e), true);
     }
-    $("wgHelp").hidden = state.profile?.type !== "wireguard";
+    refresh();
+  });
+
+  $("backup").addEventListener("change", async (ev) => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    state.backup = null;
+    try {
+      state.backupText = await file.text();
+      const p = parseProfile(state.backupText);
+      if (p.type !== "openvpn") throw new UserError("Для запасного VPN нужен файл .ovpn.");
+      state.backup = p;
+      setStatus($("backupStatus"), `${file.name}: OpenVPN`);
+    } catch (e) {
+      setStatus($("backupStatus"), message(e), true);
+    }
+    refresh();
+  });
+
+  $("useBackup").addEventListener("change", refresh);
+
+  const wantsBackup = () => state.profile?.type === "wireguard" && $("useBackup").checked;
+
+  function refresh() {
+    const wg = state.profile?.type === "wireguard";
+    const backup = wantsBackup();
+    $("wgHelp").hidden = !wg;
     $("oldFw").hidden = !state.profile?.asc?.command;
-    $("ovpnHelp").hidden = state.profile?.type !== "openvpn";
+    $("backupBox").hidden = !wg;
+    $("backupFile").hidden = !backup;
+    $("ovpnHelp").hidden = !(state.profile?.type === "openvpn" || (backup && state.backup));
+    $("ovpnTitle").textContent = backup ? "Добавьте запасной OpenVPN в роутер" : "Создайте подключение в роутере";
+    $("backupUse").hidden = !backup;
     resetIfaces();
     render();
-  });
+  }
 
   $("config").addEventListener("change", async (ev) => {
     const file = ev.target.files[0];
@@ -46,7 +76,7 @@
   });
 
   // Иначе повторно скачанный файл с тем же именем браузер не перечитает.
-  for (const id of ["profile", "config"]) $(id).addEventListener("click", (ev) => (ev.target.value = ""));
+  for (const id of ["profile", "backup", "config"]) $(id).addEventListener("click", (ev) => (ev.target.value = ""));
 
   $("iface").addEventListener("change", render);
   $("ipv6").addEventListener("change", render);
@@ -58,12 +88,13 @@
 
   function render() {
     state.output = "";
-    const ready = state.profile && state.configText;
+    const backup = wantsBackup();
+    const ready = state.profile && state.configText && (!backup || state.backup);
     $("result").hidden = !ready;
     if (!ready) return;
     let r;
     try {
-      r = buildConfig(state.configText, state.profile, { iface: $("iface").value, disableIpv6: $("ipv6").checked });
+      r = buildWithBackup(state.configText, state.profile, backup ? state.backup : null, { iface: $("iface").value, disableIpv6: $("ipv6").checked });
     } catch (e) {
       if (e.choices) {
         $("iface").replaceChildren(
@@ -101,7 +132,7 @@
     const btn = ev.currentTarget;
     const label = "Скопировать подготовленный профиль";
     try {
-      await navigator.clipboard.writeText(prepareOvpn(state.profileText));
+      await navigator.clipboard.writeText(prepareOvpn(wantsBackup() ? state.backupText : state.profileText));
       btn.textContent = "Скопировано";
     } catch {
       btn.textContent = "Браузер запретил копирование";

@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parseProfile, prepareOvpn, stripAsc, buildConfig, parseCidr } = require("../docs/core.js");
+const { parseProfile, prepareOvpn, stripAsc, buildConfig, buildWithBackup, parseCidr } = require("../docs/core.js");
 
 const KEY = "A".repeat(43) + "=";
 const conf = (over = {}) => `[Interface]
@@ -173,7 +173,21 @@ test("несколько OpenVPN: просит выбрать", () => {
   assert.equal(buildConfig(src, parseProfile(ovpn), { iface: "OpenVPN1" }).iface, "OpenVPN1");
 });
 
+test("запасной OpenVPN: основной включён, запасной настроен и выключен, повтор без изменений", () => {
+  const block = (text, name) => text.split(`interface ${name}\n`)[1].split("\n!\n")[0].split("\n").map((l) => l.trim());
+  // Как после переключения вручную: основной выключен, запасной работает.
+  const src = router().replace(/(interface Wireguard1\n[^]*?\n    )up\n/, "$1down\n");
+  assert.ok(block(src, "Wireguard1").includes("down"));
+  const r = buildWithBackup(src, parseProfile(conf()), parseProfile(ovpn));
+  const [main, spare] = [block(r.text, "Wireguard1"), block(r.text, "OpenVPN0")];
+  assert.ok(main.includes("up") && !main.includes("down"));
+  assert.ok(spare.includes("down") && !spare.includes("up") && spare.includes("openvpn accept-routes"));
+  assert.ok(block(r.text, "Wireguard0").includes("up"));
+  assert.equal(buildWithBackup(r.text, parseProfile(conf()), parseProfile(ovpn)).changed, false);
+});
+
 for (const [name, fn] of [
+  ["запасной не OpenVPN", () => buildWithBackup(router(), parseProfile(conf()), parseProfile(conf()))],
   ["профиль для всего трафика", () => parseProfile(conf({ allowed: "0.0.0.0/0, ::/0" }))],
   ["посторонний текст", () => parseProfile("hello")],
   ["битый AllowedIPs", () => parseProfile(conf({ allowed: "10.0.0.0/33" }))],
